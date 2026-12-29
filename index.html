@@ -320,6 +320,9 @@ dialog::backdrop{background:rgba(30,25,15,.45);backdrop-filter:blur(2px)}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 </style>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
 </head>
 <body>
 <div class="app-shell">
@@ -331,7 +334,10 @@ dialog::backdrop{background:rgba(30,25,15,.45);backdrop-filter:blur(2px)}
         <div class="eyebrow">온뜰 · 생각의 밀도를 높이다</div>
         <h1 class="page-title" id="todayTitle">12월 28일 월요일</h1>
       </div>
-      <button class="btn sm soft" onclick="openBackupModal()">⚙ 백업·설정</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+        <button class="btn sm soft" id="syncBadgeBtn" onclick="openCloudModal()">☁ 동기화</button>
+        <button class="btn sm soft" onclick="openBackupModal()">⚙ 백업·설정</button>
+      </div>
     </div>
 
     <div class="date-nav">
@@ -832,6 +838,49 @@ dialog::backdrop{background:rgba(30,25,15,.45);backdrop-filter:blur(2px)}
   </div>
 </dialog>
 
+<!-- ==================== 클라우드 자동 동기화 모달 (Firebase) ==================== -->
+<dialog id="cloudModal">
+  <div class="dlg-head">
+    <h3>☁ 클라우드 자동 동기화</h3>
+    <button type="button" class="btn sm soft" onclick="document.getElementById('cloudModal').close()">✕</button>
+  </div>
+
+  <div id="cloudStatusBanner" style="background:var(--olive-soft);border-radius:12px;padding:10px 14px;font-size:13px;color:var(--olive);font-weight:700;margin-bottom:14px">
+    연결 전 · Firebase 설정과 이메일 로그인을 완료하면 PC와 아이폰이 실시간 동기화돼요.
+  </div>
+
+  <!-- 로그인 영역 -->
+  <div id="cloudAuthLoggedOut">
+    <div class="field"><label>이메일</label><input id="fbEmail" type="email" autocomplete="username" placeholder="Firebase에 등록한 이메일"></div>
+    <div class="field"><label>비밀번호</label><input id="fbPass" type="password" autocomplete="current-password" placeholder="비밀번호"></div>
+    <button type="button" class="btn primary block" id="fbLoginBtn" style="padding:11px;font-size:14.5px;margin-bottom:14px">로그인 및 자동 동기화 시작</button>
+  </div>
+
+  <div id="cloudAuthLoggedIn" class="hidden" style="margin-bottom:14px">
+    <div style="font-size:13.5px;margin-bottom:10px">로그인 계정: <b id="fbUserEmail"></b></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn primary sm" id="fbPushNowBtn">⬆ 지금 클라우드로 올리기</button>
+      <button type="button" class="btn soft sm" id="fbPullNowBtn">⬇ 클라우드에서 불러오기</button>
+      <button type="button" class="btn danger sm" id="fbLogoutBtn" style="margin-left:auto">로그아웃</button>
+    </div>
+  </div>
+
+  <!-- Firebase 설정값 입력 (접이식) -->
+  <details id="fbConfigDetails" style="border-top:1px solid var(--line);padding-top:12px">
+    <summary style="font-size:13.5px;font-weight:700;color:var(--muted);cursor:pointer;margin-bottom:8px">⚙ Firebase 연결 설정 (최초 1회 입력)</summary>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 8px">Firebase 콘솔에서 복사한 <code>firebaseConfig</code> 코드를 그대로 붙여넣고 저장하세요.</p>
+    <textarea id="fbConfigText" style="width:100%;min-height:110px;border:1px solid var(--line-strong);border-radius:10px;padding:8px 10px;font-family:monospace;font-size:12px;background:#fff" placeholder='const firebaseConfig = {
+  apiKey: "...",
+  authDomain: "...",
+  projectId: "..."
+};'></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+      <button type="button" class="btn sm danger" id="fbClearCfgBtn">설정 초기화</button>
+      <button type="button" class="btn sm primary" id="fbSaveCfgBtn">설정 저장</button>
+    </div>
+  </details>
+</dialog>
+
 <canvas id="invCanvas" width="1200" height="1500" class="hidden"></canvas>
 
 <script>
@@ -947,9 +996,10 @@ function loadApp(){
     }
   }catch(e){}
 }
-function saveApp(){
+function saveApp(skipCloud=false){
   try{localStorage.setItem(APP_KEY,JSON.stringify(app))}
   catch(e){alert('브라우저 저장 공간이 부족합니다. 상단에서 데이터 백업을 먼저 진행해 주세요.')}
+  if(!skipCloud && typeof scheduleCloudPush==='function')scheduleCloudPush();
 }
 
 /* 앱 네비게이션 상태 */
@@ -2376,13 +2426,14 @@ $('applyMemosBtn').onclick=()=>{
 };
 
 /* --- 월간 리포트 핵심 로직 (v6 완전 호환) --- */
-function saveMonthly(){
+function saveMonthly(skipCloud=false){
   if(S.season)C.season=S.season;
   try{
     localStorage.setItem(rKey,JSON.stringify(S));
     localStorage.setItem(ck(),JSON.stringify(C));
     $('repSaveState').textContent='자동 저장됨';
   }catch(e){$('repSaveState').textContent='저장 실패'}
+  if(!skipCloud && typeof scheduleCloudPush==='function')scheduleCloudPush();
 }
 function fillBooksMonthly(reset){
   currInfoOf(S.lv,curSeason(),$('rMonth').value).books.forEach((b,n)=>S['b'+n]=b);
@@ -2744,9 +2795,265 @@ document.addEventListener('focusout',()=>{
   },120);
 });
 
+
+/* ==================== 9. Firebase 실시간 자동 동기화 (이메일/비밀번호) ==================== */
+// (선택) GitHub에 올리기 전에 아래 PRESET_FB_CONFIG에 설정을 직접 적어 두면
+// PC와 아이폰 모두 별도 설정 붙여넣기 없이 바로 이메일 로그인만 하면 됩니다.
+const PRESET_FB_CONFIG = null;
+
+const FB_CFG_KEY = 'ontteul_fb_config_v1';
+const MY_CLIENT_ID = 'c_' + Math.random().toString(36).slice(2, 10);
+let fbAuth = null, fbDb = null, fbUser = null, fbUnsub = null;
+let cloudPushTimer = null, lastCloudUpdatedAt = 0, isApplyingCloud = false;
+
+function setSyncBadge(text, isOk=false){
+  const btn = $('syncBadgeBtn');
+  if(btn){
+    btn.textContent = text;
+    btn.classList.toggle('primary', isOk);
+    btn.classList.toggle('soft', !isOk);
+  }
+  const banner = $('cloudStatusBanner');
+  if(banner) banner.textContent = text;
+}
+
+function parseFirebaseConfigInput(raw){
+  raw = (raw || '').trim();
+  if(!raw) return null;
+  try{
+    const j = JSON.parse(raw);
+    if(j && j.apiKey && j.projectId) return j;
+  }catch(e){}
+  const grab = k => {
+    const m = raw.match(new RegExp(k + `\s*:\s*["']([^"']+)["']`));
+    return m ? m[1] : '';
+  };
+  const cfg = {
+    apiKey: grab('apiKey'),
+    authDomain: grab('authDomain'),
+    projectId: grab('projectId'),
+    storageBucket: grab('storageBucket'),
+    messagingSenderId: grab('messagingSenderId'),
+    appId: grab('appId')
+  };
+  return (cfg.apiKey && cfg.projectId) ? cfg : null;
+}
+
+function getSavedFbConfig(){
+  if(PRESET_FB_CONFIG && PRESET_FB_CONFIG.apiKey) return PRESET_FB_CONFIG;
+  try{
+    const raw = localStorage.getItem(FB_CFG_KEY);
+    return raw ? JSON.parse(raw) : null;
+  }catch(e){ return null; }
+}
+
+function collectAllReports(){
+  const reports = {};
+  Object.keys(localStorage).filter(k => k.startsWith('ot|')).forEach(k => {
+    reports[k] = localStorage.getItem(k);
+  });
+  return reports;
+}
+
+function initFirebaseIfReady(){
+  const cfg = getSavedFbConfig();
+  if(!cfg){
+    setSyncBadge('☁ 동기화 설정', false);
+    if($('fbConfigDetails')) $('fbConfigDetails').open = true;
+    return false;
+  }
+  if(typeof firebase === 'undefined'){
+    setSyncBadge('☁ 오프라인', false);
+    return false;
+  }
+  try{
+    if(!firebase.apps.length) firebase.initializeApp(cfg);
+    fbAuth = firebase.auth();
+    fbDb = firebase.firestore();
+    fbAuth.onAuthStateChanged(user => {
+      fbUser = user;
+      updateCloudAuthUI();
+      if(user){
+        startCloudListener(user.uid);
+      }else{
+        if(fbUnsub){ fbUnsub(); fbUnsub = null; }
+        setSyncBadge('☁ 로그인 필요', false);
+      }
+    });
+    return true;
+  }catch(err){
+    setSyncBadge('☁ 설정 오류', false);
+    return false;
+  }
+}
+
+function updateCloudAuthUI(){
+  const loggedIn = !!fbUser;
+  $('cloudAuthLoggedOut').classList.toggle('hidden', loggedIn);
+  $('cloudAuthLoggedIn').classList.toggle('hidden', !loggedIn);
+  if(loggedIn){
+    $('fbUserEmail').textContent = fbUser.email || '';
+    $('fbConfigDetails').open = false;
+  }
+}
+
+function startCloudListener(uid){
+  if(fbUnsub){ fbUnsub(); fbUnsub = null; }
+  setSyncBadge('☁ 연결 중...', false);
+  const docRef = fbDb.collection('users').doc(uid).collection('ontteul').doc('main');
+  fbUnsub = docRef.onSnapshot(snap => {
+    if(!snap.exists){
+      // 클라우드에 아직 데이터가 없으면 현재 기기 데이터를 최초 업로드
+      pushToCloudNow();
+      return;
+    }
+    const d = snap.data();
+    if(!d || !d.app) return;
+    if(d.clientId === MY_CLIENT_ID){
+      lastCloudUpdatedAt = d.updatedAt || Date.now();
+      setSyncBadge('☁ 동기화됨', true);
+      return;
+    }
+    if((d.updatedAt || 0) > lastCloudUpdatedAt){
+      isApplyingCloud = true;
+      lastCloudUpdatedAt = d.updatedAt || Date.now();
+      app = Object.assign(app, d.app);
+      app.settings = Object.assign({bank:'국민 05520204159030',holder:'정인경',teacher:'온글샘',defaultMultiDisc:0}, app.settings || {});
+      app.settings.feePresets = Object.assign({...DEFAULT_FEE_PRESETS}, app.settings.feePresets || {});
+      saveApp(true);
+      if(d.reports && typeof d.reports === 'object'){
+        Object.entries(d.reports).forEach(([k, v]) => {
+          if(k.startsWith('ot|') && typeof v === 'string') localStorage.setItem(k, v);
+        });
+      }
+      isApplyingCloud = false;
+      const t = new Date(lastCloudUpdatedAt);
+      const hm = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
+      setSyncBadge(`☁ 동기화됨 (${hm})`, true);
+      // 현재 보고 있는 탭 갱신 (입력 중 방해하지 않도록 모달이 닫혀 있을 때)
+      if(!document.querySelector('dialog[open]')){
+        if(curTab==='today')renderToday();
+        if(curTab==='students')renderStudents();
+        if(curTab==='memos')renderMemos();
+        if(curTab==='tuition')renderTuition();
+        if(curTab==='reports')renderReportTab();
+      }
+    }
+  }, err => {
+    console.error(err);
+    setSyncBadge('☁ 권한/네트워크 오류', false);
+  });
+}
+
+function scheduleCloudPush(){
+  if(isApplyingCloud || !fbUser || !fbDb) return;
+  clearTimeout(cloudPushTimer);
+  setSyncBadge('☁ 저장 중...', true);
+  cloudPushTimer = setTimeout(pushToCloudNow, 700);
+}
+
+async function pushToCloudNow(){
+  if(!fbUser || !fbDb) return;
+  try{
+    const now = Date.now();
+    lastCloudUpdatedAt = now;
+    await fbDb.collection('users').doc(fbUser.uid).collection('ontteul').doc('main').set({
+      app,
+      reports: collectAllReports(),
+      updatedAt: now,
+      clientId: MY_CLIENT_ID
+    });
+    const t = new Date(now);
+    const hm = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
+    setSyncBadge(`☁ 동기화됨 (${hm})`, true);
+  }catch(err){
+    console.error(err);
+    setSyncBadge('☁ 저장 실패', false);
+  }
+}
+
+async function pullFromCloudNow(){
+  if(!fbUser || !fbDb) return;
+  try{
+    const snap = await fbDb.collection('users').doc(fbUser.uid).collection('ontteul').doc('main').get();
+    if(!snap.exists){ alert('클라우드에 저장된 데이터가 아직 없어요.'); return; }
+    const d = snap.data();
+    if(d && d.app){
+      lastCloudUpdatedAt = d.updatedAt || Date.now();
+      app = Object.assign(app, d.app);
+      saveApp(true);
+      if(d.reports){
+        Object.entries(d.reports).forEach(([k, v]) => k.startsWith('ot|') && localStorage.setItem(k, v));
+      }
+      setSyncBadge('☁ 불러오기 완료', true);
+      switchTab(curTab);
+      alert('클라우드 최신 데이터를 불러왔어요!');
+    }
+  }catch(err){
+    alert('클라우드에서 불러오지 못했어요. 인터넷 연결이나 보안 규칙을 확인해 주세요.');
+  }
+}
+
+window.openCloudModal = () => {
+  const cfg = getSavedFbConfig();
+  $('fbConfigText').value = cfg ? JSON.stringify(cfg, null, 2) : '';
+  $('fbConfigDetails').open = !cfg;
+  updateCloudAuthUI();
+  $('cloudModal').showModal();
+};
+
+$('fbSaveCfgBtn').onclick = () => {
+  const cfg = parseFirebaseConfigInput($('fbConfigText').value);
+  if(!cfg){ alert('올바른 firebaseConfig 형식이 아니에요. apiKey와 projectId가 포함되어 있는지 확인해 주세요.'); return; }
+  localStorage.setItem(FB_CFG_KEY, JSON.stringify(cfg));
+  alert('Firebase 설정을 저장했어요! 이제 이메일과 비밀번호로 로그인해 주세요.');
+  if(!firebase.apps.length){
+    initFirebaseIfReady();
+  }else{
+    location.reload();
+  }
+};
+
+$('fbClearCfgBtn').onclick = () => {
+  if(!confirm('저장된 Firebase 설정을 지울까요?')) return;
+  localStorage.removeItem(FB_CFG_KEY);
+  $('fbConfigText').value = '';
+  alert('초기화했어요. 페이지를 새로고침합니다.');
+  location.reload();
+};
+
+$('fbLoginBtn').onclick = async () => {
+  if(!fbAuth){
+    if(!initFirebaseIfReady()){
+      alert('먼저 아래 [Firebase 연결 설정]을 펼쳐 설정값을 저장해 주세요.');
+      $('fbConfigDetails').open = true;
+      return;
+    }
+  }
+  const email = $('fbEmail').value.trim();
+  const pass = $('fbPass').value;
+  if(!email || !pass){ alert('이메일과 비밀번호를 입력해 주세요.'); return; }
+  try{
+    await fbAuth.signInWithEmailAndPassword(email, pass);
+    $('fbPass').value = '';
+    alert('로그인 완료! 이제 PC와 아이폰이 자동으로 동기화돼요.');
+    $('cloudModal').close();
+  }catch(err){
+    alert('로그인 실패: 이메일과 비밀번호를 확인해 주세요.\n(' + (err.code || err.message) + ')');
+  }
+};
+
+$('fbLogoutBtn').onclick = async () => {
+  if(fbAuth) await fbAuth.signOut();
+  alert('로그아웃했어요.');
+};
+$('fbPushNowBtn').onclick = async () => { await pushToCloudNow(); alert('클라우드에 저장했어요!'); };
+$('fbPullNowBtn').onclick = pullFromCloudNow;
+
 /* 초기화 */
 loadApp();
 switchTab('today');
+initFirebaseIfReady();
 })();
 </script>
 </body>
