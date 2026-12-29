@@ -1045,12 +1045,21 @@ function calcStudentFee(stu){
   const multiDisc=(courses.length>=2)?(Number(stu.multiDisc)||0):0;
   const finalAmount=Math.max(0,sumPrice-multiDisc);
   const hasAnyDisc=courses.some(c=>Number(c.origFee)>Number(c.fee)) || multiDisc>0;
-  let discLabel='';
-  if(multiDisc>0)discLabel=stu.multiDiscLabel||'동시 수강 할인';
-  else{
-    const dc=courses.find(c=>Number(c.origFee)>Number(c.fee) && c.discLabel);
-    if(dc)discLabel=dc.discLabel;
+  const discParts=[];
+  courses.forEach(c=>{
+    if(Number(c.origFee)>Number(c.fee) && c.discLabel){
+      c.discLabel.split(/[,·+]/).map(s=>s.trim()).filter(Boolean).forEach(s=>{
+        if(!discParts.includes(s))discParts.push(s);
+      });
+    }
+  });
+  if(multiDisc>0){
+    const ml=(stu.multiDiscLabel||'동시 수강 할인').trim();
+    ml.split(/[,·+]/).map(s=>s.trim()).filter(Boolean).forEach(s=>{
+      if(!discParts.includes(s))discParts.push(s);
+    });
   }
+  const discLabel=discParts.join(' · ');
   return {sumPrice,sumOrig,multiDisc,finalAmount,hasAnyDisc,discLabel};
 }
 function courseLabel(c){
@@ -2152,12 +2161,14 @@ function drawInvoiceCanvas(){
     const finalAmt=rec?rec.amount:calc.finalAmount;
     const origAmt=rec?(rec.origAmount||calc.sumOrig):calc.sumOrig;
     const discLbl=rec?(rec.discLabel||calc.discLabel):calc.discLabel;
-    if((origAmt>finalAmt) || calc.multiDisc>0){
+    const totalDisc=Math.max(0,origAmt-finalAmt);
+    if(totalDisc>0 || calc.multiDisc>0){
       y+=10;
-      const dTxt=calc.multiDisc>0?`${discLbl||'동시 수강 할인'} (-${fmtMan(calc.multiDisc)})`:(discLbl||'할인 적용');
+      const showDiscAmt=totalDisc>0?totalDisc:calc.multiDisc;
+      const dTxt=`${discLbl||'할인 적용'} (-${fmtMan(showDiscAmt)})`;
       ctx.fillStyle=theme.accent;
-      ctx.font=`700 34px ${sans}`;
-      ctx.fillText(dTxt,W/2,y);
+      ctx.font=`700 ${dTxt.length>26?24:(dTxt.length>18?28:34)}px ${sans}`;
+      ctx.fillText(dTxt,W/2,y,boxW-60);
       y+=66;
     }else y+=36;
     ctx.fillStyle=theme.price;
