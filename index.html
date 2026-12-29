@@ -183,10 +183,12 @@ dialog::backdrop{background:rgba(30,25,15,.45);backdrop-filter:blur(2px)}
 .dlg-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .dlg-head h3{margin:0;font-size:19px;font-weight:800}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.field{margin-bottom:10px}
+.form-grid>*{min-width:0}
+.field{margin-bottom:10px;min-width:0;max-width:100%}
 .field label{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:4px}
-.field input,.field select,.field textarea{width:100%;border:1px solid var(--line-strong);border-radius:10px;padding:9px 11px;background:#fff}
-.course-box{background:#faf6ec;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;position:relative}
+.field input,.field select,.field textarea{width:100%;max-width:100%;min-width:0;display:block;border:1px solid var(--line-strong);border-radius:10px;padding:9px 11px;background:#fff;-webkit-appearance:none;appearance:none}
+.field select{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237a705d' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 11px center;padding-right:30px}
+.course-box{background:#faf6ec;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;position:relative;max-width:100%;overflow:hidden}
 .course-box-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px;font-weight:800;color:var(--olive)}
 .hidden{display:none!important}
 
@@ -254,10 +256,11 @@ dialog::backdrop{background:rgba(30,25,15,.45);backdrop-filter:blur(2px)}
 .rpage .nextpreview b{color:#f2c979}
 .rpage .nowbox textarea{min-height:46px;margin-top:5px;background:transparent;border-color:#c9d6b5}
 .rpage .attach{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.rpage .rslot{border:1.5px dashed #cbbd97;border-radius:10px;padding:10px;background:#fffefa;text-align:center}
+.rpage .rslot{border:1.5px dashed #cbbd97;border-radius:10px;padding:10px;background:#fffefa;text-align:center;min-width:0;max-width:100%;overflow:hidden}
 .rpage .rslot img{max-width:100%;max-height:190px;border-radius:8px;display:none;margin:0 auto 7px}
 .rpage .rslot .ph{color:#a08c5f;padding:20px 8px;line-height:1.6;font-size:13px}
-.rpage .rslot input[type=text]{width:100%;margin-top:7px}
+.rpage .rslot input[type=file]{width:100%;max-width:100%;min-width:0;display:block;font-size:12.5px}
+.rpage .rslot input[type=text]{width:100%;max-width:100%;min-width:0;display:block;margin-top:7px}
 .rpage .teacher{margin-top:22px;border:2px solid #8a6d3b;border-radius:12px;padding:14px;background:#fffaf0}
 .rpage .teacher.off{display:none}
 .rpage .cum{width:100%;border-collapse:collapse;font-size:13px}
@@ -2159,8 +2162,9 @@ function drawInvoiceCanvas(){
       y+=44;
     });
     const finalAmt=rec?rec.amount:calc.finalAmount;
-    const origAmt=rec?(rec.origAmount||calc.sumOrig):calc.sumOrig;
-    const discLbl=rec?(rec.discLabel||calc.discLabel):calc.discLabel;
+    const origAmt=Math.max(Number(rec&&rec.origAmount)||0, calc.sumOrig||0);
+    const recLbl=(rec&&rec.discLabel)?rec.discLabel.trim():'';
+    const discLbl=(calc.discLabel && (!recLbl || recLbl==='동시 수강 할인'))?calc.discLabel:(recLbl||calc.discLabel);
     const totalDisc=Math.max(0,origAmt-finalAmt);
     if(totalDisc>0 || calc.multiDisc>0){
       y+=10;
